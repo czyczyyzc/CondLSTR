@@ -232,7 +232,7 @@ class CondLSTRVote3DLoss(nn.Module):
     @torch.no_grad()
     def preprocess(self, gt_masks_bev, gt_masks_img, gt_labels, shape_bev, shape_img, img_metas):
         if gt_labels is None:
-            gt_labels = [torch.zeros(len(gt_mask_bev), dtype=torch.int64, device=gt_masks_bev.device)
+            gt_labels = [torch.zeros(len(gt_mask_bev), dtype=torch.int64, device=gt_mask_bev.device)
                          for gt_mask_bev in gt_masks_bev]
         if gt_masks_img is None:
             gt_masks_img = [None for _ in range(len(gt_masks_bev))]

@@ -10,6 +10,15 @@ class CondLSTR3DRes34(nn.Module):
     def __init__(self, num_classes=5, use_checkpoint=False, distributed=False, **kwargs):
         super(CondLSTR3DRes34, self).__init__()
         norm_layer = nn.SyncBatchNorm if distributed else nn.BatchNorm2d
+        num_queries = kwargs.get('num_queries', 80)
+        num_image_encoder_layers = kwargs.get('num_image_encoder_layers', 2)
+        num_lane_decoder_layers = kwargs.get('num_lane_decoder_layers', 4)
+        num_bev_decoder_layers = kwargs.get('num_bev_decoder_layers', 4)
+        num_depth_bins = kwargs.get('num_depth_bins', 50)
+        num_height_bins = kwargs.get('num_height_bins', 50)
+        object_loss_weight = kwargs.get('object_loss_weight', 5.0)
+        score_thresh = kwargs.get('score_thresh', 0.7)
+        share_position_projection = kwargs.get('share_position_projection', True)
 
         img_backbone = dict(
             name='STDCNet',
@@ -25,8 +34,10 @@ class CondLSTR3DRes34(nn.Module):
             tgt_shape=None,
             d_model=256,
             n_heads=8,
-            num_memory_embeds=80,
-            num_encoder_layers=4,
+            num_memory_embeds=num_queries,
+            num_encoder_layers=num_image_encoder_layers,
+            num_lane_decoder_layers=num_lane_decoder_layers,
+            num_bev_decoder_layers=num_bev_decoder_layers,
             dim_feedforward=1024,
             dropout=0.1,
             activation='relu',
@@ -62,11 +73,17 @@ class CondLSTR3DRes34(nn.Module):
             branch_channels=256,
             min_points=2,
             line_width=16,
-            score_thresh=0.7,
+            score_thresh=score_thresh,
             eos_coef=0.4,
             mask_downscale=1,
             with_smooth=False,
-            with_2d=True
+            with_2d=True,
+            loss_weights=dict(
+                obj_weight=object_loss_weight,
+                cls_weight=1.0,
+                msk_weight=1.0,
+                reg_weight=1.0,
+            ),
         )
         self.img_backbone = backbones.create(**img_backbone)
         self.det_backbone = backbones.create(**det_backbone)
@@ -77,9 +94,10 @@ class CondLSTR3DRes34(nn.Module):
             embed_dim=256,
             x_bound=[-10, 10, 0.625],
             y_bound=[3, 103, 2.0],
-            z_bound=[-5, 5, 0.2],
-            d_bound=[0, 100, 2.0],
+            z_bound=[-5, 5, 10.0 / num_height_bins],
+            d_bound=[0, 100, 100.0 / num_depth_bins],
             LID=True,
+            share_projection=share_position_projection,
         )
 
         # self.pos_embedding = PositionEmbedding(
@@ -88,6 +106,7 @@ class CondLSTR3DRes34(nn.Module):
         # )
 
         self.bev_feature = nn.Parameter(torch.randn((1, 256, 50, 32)))
+        self.num_queries = num_queries
         self.init_weights()
 
     def get_param_groups(self, lr, weight_decay=None):
@@ -130,7 +149,7 @@ class CondLSTR3DRes34(nn.Module):
         pad_mask = F.interpolate(pad_mask[:, None].float(), size=img_feat.shape[-2:], mode='nearest')[:, 0].bool()
         img_feat, bev_feat, mem_feat = self.det_backbone(
             src=img_feat, tgt=bev_feat, src_mask=pad_mask, src_pos_embed=img_embd, tgt_pos_embed=bev_embd)
-        det_feat = [x[:80].transpose(0, 1).contiguous() for x in mem_feat]
+        det_feat = [x[:self.num_queries].transpose(0, 1).contiguous() for x in mem_feat]
 
         ret_dict = self.detector(bev_feat, img_feat, det_feat, img_metas, bev_mask, img_mask, lane_attris)
         return ret_dict

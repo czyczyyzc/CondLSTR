@@ -26,6 +26,7 @@ class LaneDet3DInference(object):
         lane_points = pred_dict['lane_points']
         lane_scores = pred_dict['lane_scores']
         lane_attris = pred_dict['lane_attris'] if 'lane_attris' in pred_dict else [None] * len(lane_points)
+        lane_points_frame = pred_dict.get('lane_points_frame', 'bev')
         img_metas = data_dict['img_metas']
 
         pred_list = []
@@ -45,7 +46,11 @@ class LaneDet3DInference(object):
                 points_3d = points_3d[0] if isinstance(points_3d, tuple) else points_3d
                 points_3d = np.asarray(points_3d)
                 points_3d = np.concatenate([points_3d, np.ones_like(points_3d[:, 0:1])], axis=1).T
-                points_3d = np.matmul(b2e_tran, points_3d)
+                if lane_points_frame == 'bev':
+                    points_3d = np.matmul(b2e_tran, points_3d)
+                elif lane_points_frame != 'ego':
+                    raise ValueError(
+                        f'Unsupported lane point frame: {lane_points_frame!r}.')
                 points_2d = np.matmul(e2i_tran, points_3d)
                 points_2d = points_2d[:2] / points_2d[2:3]
                 points_3d = points_3d.T

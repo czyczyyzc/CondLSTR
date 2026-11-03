@@ -26,7 +26,9 @@ class CondLSTR3DRes34NoSup(nn.Module):
             d_model=256,
             n_heads=8,
             num_memory_embeds=80,
-            num_encoder_layers=4,
+            num_encoder_layers=2,
+            num_lane_decoder_layers=4,
+            num_bev_decoder_layers=4,
             dim_feedforward=1024,
             dropout=0.1,
             activation='relu',
@@ -34,28 +36,6 @@ class CondLSTR3DRes34NoSup(nn.Module):
             return_intermediate_dec=True,
             src_pos_encode='none',
             tgt_pos_encode='none',
-            use_fix_encode=False,
-            use_input_proj=False,
-            use_checkpoint=use_checkpoint,
-        )
-        det_backbone = dict(
-            name='Transformer',
-            in_channels=256,
-            src_shape=(50, 32),
-            tgt_shape=(80, 1),
-            d_model=256,
-            n_heads=8,
-            num_encoder_layers=0,
-            num_decoder_layers=4,
-            dim_feedforward=1024,
-            dropout=0.1,
-            activation='relu',
-            normalize_before=False,
-            return_intermediate_dec=True,
-            src_pos_encode='sine',
-            tgt_pos_encode='learned',
-            src_down_scale=None,
-            mem_down_scale=None,
             use_fix_encode=False,
             use_input_proj=False,
             use_checkpoint=use_checkpoint,
@@ -92,7 +72,6 @@ class CondLSTR3DRes34NoSup(nn.Module):
         )
         self.img_backbone = backbones.create(**img_backbone)
         self.bev_backbone = backbones.create(**bev_backbone)
-        self.det_backbone = backbones.create(**det_backbone)
         self.detector = detectors.create(**detector)
         self.num_classes = num_classes
 
@@ -154,7 +133,6 @@ class CondLSTR3DRes34NoSup(nn.Module):
         img_feat, bev_feat, mem_feat = self.bev_backbone(
             src=img_feat, tgt=bev_feat, src_mask=pad_mask, src_pos_embed=img_embd, tgt_pos_embed=bev_embd)
 
-        det_feat = self.det_backbone(bev_feat[-1])[0]
-        det_feat = [x.squeeze(-1).transpose(1, 2) for x in det_feat]
+        det_feat = [x[:80].transpose(0, 1).contiguous().detach() for x in mem_feat]
         ret_dict = self.detector(bev_feat, img_feat, det_feat, img_metas, bev_mask, img_mask, lane_attris)
         return ret_dict

@@ -167,7 +167,8 @@ class CondLSTRVote3D(nn.Module):
                  eos_coef=0.1,
                  mask_downscale=4,
                  with_smooth=False,
-                 with_2d=True):
+                 with_2d=True,
+                 loss_weights=None):
         super(CondLSTRVote3D, self).__init__()
         self.num_classes = num_classes
         self.min_points = min_points
@@ -254,11 +255,12 @@ class CondLSTRVote3D(nn.Module):
             in_channels=in_channels[1],
             head_channels=branch_channels)
 
-        loss_weights = dict(
-            obj_weight=5.,
-            cls_weight=1.,
-            msk_weight=1.,
-            reg_weight=1.,)
+        if loss_weights is None:
+            loss_weights = dict(
+                obj_weight=5.,
+                cls_weight=1.,
+                msk_weight=1.,
+                reg_weight=1.,)
 
         self.loss = CondLSTRVote3DLoss(
             min_points=self.min_points,

@@ -8,6 +8,7 @@ class CondLSTR2DRes34(nn.Module):
 
     def __init__(self, num_classes=21, norm_layer=nn.BatchNorm2d, **kwargs):
         super(CondLSTR2DRes34, self).__init__()
+        num_queries = kwargs.get('num_queries', 80)
         norm_cfg = dict(type='SyncBN', requires_grad=True) if norm_layer == nn.SyncBatchNorm \
             else dict(type='BN', requires_grad=True)
 
@@ -21,8 +22,8 @@ class CondLSTR2DRes34(nn.Module):
         det_backbone = dict(
             name='Transformer',
             in_channels=256,
-            src_shape=(24, 42),
-            tgt_shape=(20, 1),
+            src_shape=(40, 100),
+            tgt_shape=(num_queries, 1),
             d_model=256,
             n_heads=8,
             num_encoder_layers=2,
@@ -40,7 +41,7 @@ class CondLSTR2DRes34(nn.Module):
             mem_down_scale=None,
         )
         detector = dict(
-            name='CondLSTR2D',
+            name='CondLSTRVote2D',
             in_channels=(256, 256),
             num_classes=num_classes,
             head_layers=1,
@@ -50,7 +51,7 @@ class CondLSTR2DRes34(nn.Module):
             line_width=16,
             score_thresh=0.7,
             eos_coef=0.4,
-            mask_downscale=1,
+            mask_downscale=4,
             with_smooth=False
         )
         self.img_backbone = backbones.create(**img_backbone)
@@ -103,55 +104,5 @@ class CondLSTR2DRes34(nn.Module):
         det_feat = [x.squeeze(-1).transpose(1, 2) for x in det_feat]
 
         f_mask = [enc_feat] * len(det_feat)
-        f_hm = det_feat
-
-        ret_dict = self.detector(f_mask, f_hm, img_metas, img_mask, lane_attris)
+        ret_dict = self.detector(f_mask, det_feat, img_metas, img_mask, lane_attris)
         return ret_dict
-
-
-# det_feat, _, _, _, attn = self.det_backbone.forward_decoder(enc_outs)
-#
-# import os
-# import os.path as osp
-# import cv2
-# import numpy as np
-# for i, (attn_img, img_meta) in enumerate(zip(attn, img_metas)):
-#     im = img[i].permute(1, 2, 0) * torch.tensor([58.395, 57.12, 57.375], device=img.device) + torch.tensor([123.675, 116.28, 103.53], device=img.device)
-#     im = im.byte().cpu().numpy()[:, :, [2, 1, 0]]
-#     # mm = img_mask[i, 0].cpu().numpy()
-#     # im[(mm >= 1) & (mm < 255)] = np.array([255, 0, 0])
-#
-#     img_name = img_meta['filename']
-#     img_name = osp.splitext(osp.basename(img_name))[0]
-#     img_path = os.path.join('/data/gpfs/projects/punim1962/attn_map', img_name)
-#     os.makedirs(img_path, exist_ok=True)
-#     for j, attn_q in enumerate(attn_img):
-#         attn_q = attn_q.reshape(60, 120).cpu().numpy()
-#         attn_q = (attn_q - attn_q.min()) / (attn_q.max() - attn_q.min())
-#         attn_q = (attn_q * 255).astype(np.uint8)
-#         cv2.imwrite(os.path.join(img_path, 'query_{}.png'.format(j)), attn_q)
-#     cv2.imwrite(os.path.join(img_path, '{}.jpg'.format(img_name)), im)
-
-
-# print('###############################################################33')
-# print(img_metas)
-# print(img.shape)
-# print(img_mask.shape)
-# import os
-# import shutil
-# import numpy as np
-# from PIL import Image
-# shutil.rmtree('/data/sets/img_mask')
-# os.makedirs('/data/sets/img_mask', exist_ok=True)
-# for i in range(len(img_mask)):
-#     im = img[i].permute(1, 2, 0) * torch.tensor([58.395, 57.12, 57.375], device=img.device) + torch.tensor([123.675, 116.28, 103.53], device=img.device)
-#     im = im.byte().cpu().numpy()
-#     mm = img_mask[i, 0].cpu().numpy()
-#     im[mm == 255] = np.array([0, 0, 255])
-#     im[(mm >= 1) & (mm < 255)] = np.array([255, 0, 0])
-#     h, w = img_metas[i]['img_shape'][:2]
-#     im[h:, w:] = np.array([0, 0, 255])
-#     image = Image.fromarray(im, mode="RGB")
-#     image.save(os.path.join('/data/sets/img_mask', 'img_{}.png'.format(i)))
-# import sys
-# sys.exit()

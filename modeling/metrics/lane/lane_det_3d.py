@@ -15,6 +15,7 @@ class LaneDet3DMetric(object):
     def add_batch(self, pred_dict, data_dict):
         pre_points_batch = pred_dict['lane_points']
         pre_attris_batch = pred_dict['lane_attris']
+        lane_points_frame = pred_dict.get('lane_points_frame', 'bev')
         tgt_points_batch = data_dict['lane_points']
         tgt_attris_batch = data_dict['lane_attris']
         img_metas_batch = data_dict['img_metas']
@@ -31,7 +32,11 @@ class LaneDet3DMetric(object):
                 points_3d = points_3d[0] if isinstance(points_3d, tuple) else points_3d
                 points_3d = np.asarray(points_3d)
                 points_3d = np.concatenate([points_3d, np.ones_like(points_3d[:, 0:1])], axis=1).T
-                points_3d = np.matmul(P_bev2ego, points_3d)
+                if lane_points_frame == 'bev':
+                    points_3d = np.matmul(P_bev2ego, points_3d)
+                elif lane_points_frame != 'ego':
+                    raise ValueError(
+                        f'Unsupported lane point frame: {lane_points_frame!r}.')
                 points_3d = points_3d.T
                 points_3d = points_3d[:, :3]
                 points_3d = points_3d.reshape(-1)

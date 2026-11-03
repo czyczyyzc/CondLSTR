@@ -39,6 +39,16 @@ def argument_parser():
     parser.add_argument('-p', '--precision', type=str, default='fp32', choices=['amp', 'amp_bf16', 'fp32'],
                         help="floating point precision")
     parser.add_argument('-c', '--num-classes', type=int, default=1, help="number of classes")
+    parser.add_argument('--num-queries', type=int, default=None)
+    parser.add_argument('--num-image-encoder-layers', type=int, default=None)
+    parser.add_argument('--num-lane-decoder-layers', type=int, default=None)
+    parser.add_argument('--num-bev-decoder-layers', type=int, default=None)
+    parser.add_argument('--num-depth-bins', type=int, default=None)
+    parser.add_argument('--num-height-bins', type=int, default=None)
+    parser.add_argument('--object-loss-weight', type=float, default=None)
+    parser.add_argument('--score-thresh', type=float, default=None)
+    parser.add_argument('--representation-checkpoint', type=str, default=None)
+    parser.add_argument('--independent-position-projection', action='store_true')
     # optimizer
     parser.add_argument('-e', '--num-epochs', type=int, default=50)
     parser.add_argument('--lr', type=float, default=2e-4, help="initial learning rate")                  # 5e-4
@@ -144,8 +154,23 @@ def main(args):
 
     # Create model
     norm_layer = nn.SyncBatchNorm if args.distributed else nn.BatchNorm2d
+    model_options = {
+        name: value for name, value in {
+            'num_queries': args.num_queries,
+            'num_image_encoder_layers': args.num_image_encoder_layers,
+            'num_lane_decoder_layers': args.num_lane_decoder_layers,
+            'num_bev_decoder_layers': args.num_bev_decoder_layers,
+            'num_depth_bins': args.num_depth_bins,
+            'num_height_bins': args.num_height_bins,
+            'object_loss_weight': args.object_loss_weight,
+            'score_thresh': args.score_thresh,
+            'representation_checkpoint': args.representation_checkpoint,
+            'share_position_projection': (
+                False if args.independent_position_projection else None),
+        }.items() if value is not None
+    }
     model = models.create(args.arch, norm_layer=norm_layer, num_classes=args.num_classes,
-                          model_path=args.model_path, accum_steps=args.accum_steps)
+                          model_path=args.model_path, accum_steps=args.accum_steps, **model_options)
     if not args.distributed or args.local_rank == 0:
         n_parameters = sum(p.numel() for p in model.parameters() if p.requires_grad)
         print('number of params:', n_parameters)

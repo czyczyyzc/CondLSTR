@@ -8,8 +8,8 @@ def openlane_transforms_2d(train=True, version='2d', **kwargs):
         mean=[123.675, 116.28, 103.53], std=[58.395, 57.12, 57.375], to_rgb=True)
     keys = ['img', 'img_mask', 'lane_points', 'lane_attris']
 
-    img_w = 960
-    img_h = 480
+    img_w = 800
+    img_h = 320
     cut_height = 320
     thickness = 1
     if train:

@@ -8,8 +8,8 @@ def tusimple_transforms(train=True, version='v1.0', **kwargs):
         mean=[123.675, 116.28, 103.53], std=[58.395, 57.12, 57.375], to_rgb=True)
     keys = ['img', 'img_mask']
 
-    img_w = 1600  # 1216   # 800
-    img_h = 640   # 480    # 320
+    img_w = 800
+    img_h = 320
     cut_height = 160
     thickness = 4
     if train:

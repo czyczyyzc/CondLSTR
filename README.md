@@ -16,10 +16,14 @@ Dataset adapters and evaluator wrappers for OpenLane, ONCE-3DLanes, and
 ApolloSim are under [`data/datasets/lane`](data/datasets/lane) and
 [`tools/metrics/lane`](tools/metrics/lane).
 
-The integrated 3D defaults implement the journal protocol: $368\times480$
-input, 80 lane queries, a $50\times32$ BEV feature map, and Focal--Dice
-heat-map supervision. The trained checkpoints and archival release are being
-packaged and will be added before publication.
+The integrated defaults implement the journal protocol. The 3D model uses a
+$368\times480$ input, 80 lane queries, a $50\times32$ BEV feature map, a
+two-layer image encoder, a four-layer lane decoder, a four-layer BEV decoder,
+and Focal--Dice heat-map supervision. The 2D models use a $320\times800$ input,
+80 lane queries, and the voting head. Detailed commands, ablations, checkpoint
+names, and analysis protocols are listed in
+[`docs/journal_protocol.md`](docs/journal_protocol.md). Published checkpoint
+links will be added to the model release using the documented names.
 
 ## Framework
    ![The framwork of CondLSTR](docs/framework.jpg)
@@ -164,10 +168,11 @@ python tools/metrics/lane/openlane/openlane_3d.py \
 ```
 
 The registered 3D variants include ResNet-18/34/101 and EfficientNet-B7
-backbones, the pixel-level transformer control `CondLSTR3DRes34TR`, and the
-`CondLSTR3DRes34No2D` and `CondLSTR3DRes34NoSup` ablations.
+backbones, the pixel-level transformer control `CondLSTR3DRes34DenseImage`,
+the frozen-representation readout `CondLSTR3DRes34SameODirect`, and the
+`CondLSTR3DRes34Only` and `CondLSTR3DRes34GenericTokens` ablations.
 
-### Conference 2D model
+### 2D voting models
    1. Training debug:
       ```
       python tools/train.py -a CondLSTR2DRes34 -d openlane -v 2d -c 21 -t lane_det_2d --data-dir /path/to/datasets/  --logs-dir /path/to/checkpoint -b 4 -j 4

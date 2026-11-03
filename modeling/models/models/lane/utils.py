@@ -181,7 +181,8 @@ class PositionEmbeddingProj(nn.Module):
                  y_bound=[-15, 15, 0.234375],
                  z_bound=[-1, 1, 0.2],
                  d_bound=[3.0, 68.0, 0.2],
-                 LID=False):
+                 LID=False,
+                 share_projection=True):
         super().__init__()
         self.embed_dim = embed_dim
         self.x_bound = x_bound
@@ -189,6 +190,7 @@ class PositionEmbeddingProj(nn.Module):
         self.z_bound = z_bound
         self.d_bound = d_bound
         self.LID = LID
+        self.share_projection = share_projection
 
         self.d_num = int((d_bound[1] - d_bound[0]) / d_bound[2])
         self.x_num = int((x_bound[1] - x_bound[0]) / x_bound[2])
@@ -198,10 +200,20 @@ class PositionEmbeddingProj(nn.Module):
         self.d_head = nn.Conv2d(self.embed_dim, self.d_num, kernel_size=1)
         self.z_head = nn.Conv2d(self.embed_dim, self.z_num, kernel_size=1)
 
-        self.position_encoder = nn.Sequential(
-            nn.Linear(3, self.embed_dim // 4),
-            nn.Linear(self.embed_dim // 4, self.embed_dim),
-        )
+        if share_projection:
+            self.position_encoder = nn.Sequential(
+                nn.Linear(3, self.embed_dim // 4),
+                nn.Linear(self.embed_dim // 4, self.embed_dim),
+            )
+        else:
+            self.image_position_encoder = nn.Sequential(
+                nn.Linear(3, self.embed_dim // 4),
+                nn.Linear(self.embed_dim // 4, self.embed_dim),
+            )
+            self.bev_position_encoder = nn.Sequential(
+                nn.Linear(3, self.embed_dim // 4),
+                nn.Linear(self.embed_dim // 4, self.embed_dim),
+            )
 
     def get_embeds_2d(self, img_feat, ego2imgs, img_shape):
         B, C, H, W = img_feat.size()
@@ -229,12 +241,14 @@ class PositionEmbeddingProj(nn.Module):
         coords2d = coords2d.view(1, W, H, D, 4, 1).repeat(B, 1, 1, 1, 1, 1)                             # (B, W, H, D, 4, 1)
         img2egos = img2egos.view(B, 1, 1, 1, 4, 4).repeat(1, W, H, D, 1, 1)                             # (B, W, H, D, 4, 4)
         coords2d = torch.matmul(img2egos, coords2d).squeeze(-1)[..., :3]                                # (B, W, H, D, 3)
-        embeds2d = self.position_encoder[0](coords2d)                                                   # (B, W, H, D, 64)
+        position_encoder = (
+            self.position_encoder if self.share_projection else self.image_position_encoder)
+        embeds2d = position_encoder[0](coords2d)                                                        # (B, W, H, D, 64)
 
         depths2d = self.d_head(img_feat).softmax(dim=1)                                                 # (B, D, H, W)
         depths2d = depths2d.permute(0, 3, 2, 1).unsqueeze(-1)                                           # (B, W, H, D, 1)
         embeds2d = (embeds2d * depths2d).sum(dim=3)                                                     # (B, W, H, 64)
-        embeds2d = self.position_encoder[1](embeds2d)                                                   # (B, W, H, 256)
+        embeds2d = position_encoder[1](embeds2d)                                                        # (B, W, H, 256)
         embeds2d = embeds2d.permute(0, 3, 2, 1).contiguous()                                            # (B, 256, H, W)
         return embeds2d
 
@@ -249,12 +263,14 @@ class PositionEmbeddingProj(nn.Module):
 
         X, Y, Z = coords3d.shape[:3]
         coords3d = coords3d.view(1, X, Y, Z, 3).repeat(B, 1, 1, 1, 1)                                   # (B, X, Y, Z, 3)
-        embeds3d = self.position_encoder[0](coords3d)                                                   # (B, X, Y, Z, 64)
+        position_encoder = (
+            self.position_encoder if self.share_projection else self.bev_position_encoder)
+        embeds3d = position_encoder[0](coords3d)                                                        # (B, X, Y, Z, 64)
 
         height3d = self.z_head(bev_feat).softmax(dim=1)                                                 # (B, Z, Y, X)
         height3d = height3d.permute(0, 3, 2, 1).unsqueeze(-1)                                           # (B, X, Y, Z, 1)
         embeds3d = (embeds3d * height3d).sum(dim=3)                                                     # (B, X, Y, 64)
-        embeds3d = self.position_encoder[1](embeds3d)                                                   # (B, X, Y, 256)
+        embeds3d = position_encoder[1](embeds3d)                                                        # (B, X, Y, 256)
         embeds3d = embeds3d.permute(0, 3, 2, 1).contiguous()                                            # (B, 256, Y, X)
         return embeds3d
 
