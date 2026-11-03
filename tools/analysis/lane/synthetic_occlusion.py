@@ -32,43 +32,67 @@ def lane_union(lane_mask):
 
 
 def sample_rectangle(rng, lane_pixels):
+    """Sample an image-clipped rectangle from a lane-pixel bottom center."""
     y, x = lane_pixels[rng.integers(0, len(lane_pixels))]
     width = int(rng.integers(48, 97))
     height = int(rng.integers(32, 65))
-    x += int(round(rng.uniform(-0.1, 0.1) * width))
-    y += int(round(rng.uniform(-0.1, 0.1) * height))
     x0 = int(np.clip(x - width // 2, 0, IMAGE_WIDTH))
-    x1 = int(np.clip(x0 + width, 0, IMAGE_WIDTH))
-    y0 = int(np.clip(y - height // 2, 0, IMAGE_HEIGHT))
-    y1 = int(np.clip(y0 + height, 0, IMAGE_HEIGHT))
+    x1 = int(np.clip(x + (width - width // 2), 0, IMAGE_WIDTH))
+    y0 = int(np.clip(y - height + 1, 0, IMAGE_HEIGHT))
+    y1 = int(np.clip(y + 1, 0, IMAGE_HEIGHT))
     return x0, y0, x1, y1
+
+
+def add_cropped_rectangle(mask, rectangle, lane_union_mask, target_count):
+    """Add a bottom-anchored rectangle, cropping its top to avoid overshoot."""
+    x0, y0, x1, y1 = rectangle
+    if x0 >= x1 or y0 >= y1:
+        return mask.copy()
+
+    best = mask.copy()
+    best_error = abs(int((best & lane_union_mask).sum()) - target_count)
+    # Moving the top edge towards the bottom center gives all valid vertical
+    # crops of the sampled rectangle, including the un-cropped block.
+    for cropped_y0 in range(y0, y1):
+        candidate = mask.copy()
+        candidate[cropped_y0:y1, x0:x1] = True
+        error = abs(int((candidate & lane_union_mask).sum()) - target_count)
+        if error < best_error:
+            best, best_error = candidate, error
+    return best
 
 
 def build_nested_masks(
         lane_mask, ratios=(0.1, 0.2, 0.3, 0.4, 0.5),
-        tolerance=0.005, name='frame'):
+        tolerance=0.005, name='frame', seed=SEED):
     union = lane_union(lane_mask)
     lane_pixels = np.argwhere(union)
     if len(lane_pixels) == 0:
         raise ValueError('The lane mask contains no visible lane pixels.')
-    rng = np.random.default_rng(stable_seed(name))
+    rng = np.random.default_rng(stable_seed(name, seed=seed))
     occlusion = np.zeros((IMAGE_HEIGHT, IMAGE_WIDTH), dtype=bool)
     outputs = {}
     lane_count = max(int(union.sum()), 1)
     for ratio in ratios:
+        target_count = int(round(float(ratio) * lane_count))
         best = occlusion.copy()
-        best_error = abs((best & union).sum() / lane_count - ratio)
-        for _ in range(512):
-            candidate = occlusion.copy()
-            x0, y0, x1, y1 = sample_rectangle(rng, lane_pixels)
-            candidate[y0:y1, x0:x1] = True
-            error = abs((candidate & union).sum() / lane_count - ratio)
+        best_error = abs(int((best & union).sum()) - target_count)
+        for _ in range(2048):
+            candidate = add_cropped_rectangle(
+                occlusion, sample_rectangle(rng, lane_pixels), union, target_count)
+            error = abs(int((candidate & union).sum()) - target_count)
             if error < best_error:
                 best, best_error = candidate, error
-            occlusion = candidate
-            if (occlusion & union).sum() / lane_count >= ratio - tolerance:
+                occlusion = candidate
+            achieved = int((best & union).sum()) / lane_count
+            if abs(achieved - ratio) <= tolerance:
                 break
         occlusion = best
+        achieved = int((occlusion & union).sum()) / lane_count
+        if abs(achieved - ratio) > tolerance:
+            raise RuntimeError(
+                f'Could not construct a {ratio:.1%} lane-pixel occlusion '
+                f'within {tolerance:.1%}; achieved {achieved:.3%}.')
         outputs[float(ratio)] = occlusion.copy()
     return outputs
 
@@ -84,6 +108,7 @@ def main():
     parser.add_argument('--image', required=True)
     parser.add_argument('--lane-mask', required=True, help='NumPy lane mask at 368x480.')
     parser.add_argument('--output-dir', required=True)
+    parser.add_argument('--seed', type=int, default=SEED)
     args = parser.parse_args()
 
     image = cv2.imread(args.image, cv2.IMREAD_COLOR)
@@ -91,7 +116,7 @@ def main():
         raise FileNotFoundError(args.image)
     image = cv2.resize(image, (IMAGE_WIDTH, IMAGE_HEIGHT))
     masks = build_nested_masks(
-        np.load(args.lane_mask), name=Path(args.image).as_posix())
+        np.load(args.lane_mask), name=Path(args.image).as_posix(), seed=args.seed)
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     for ratio, mask in masks.items():

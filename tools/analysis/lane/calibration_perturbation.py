@@ -30,8 +30,8 @@ def rotation_z(angle):
 
 
 def perturb(intrinsics, extrinsics, identifier, focal=0.0, principal=0.0,
-            rotation=0.0, translation=0.0):
-    rng = stable_rng(identifier)
+            rotation=0.0, translation=0.0, seed=SEED):
+    rng = stable_rng(identifier, seed=seed)
     intrinsics = np.asarray(intrinsics, dtype=np.float64).copy()
     extrinsics = np.asarray(extrinsics, dtype=np.float64).copy()
 
@@ -43,12 +43,10 @@ def perturb(intrinsics, extrinsics, identifier, focal=0.0, principal=0.0,
 
     angles = np.deg2rad(rng.uniform(-rotation, rotation, size=3))
     delta_rotation = (
-        rotation_z(angles[2]) @ rotation_y(angles[1]) @ rotation_x(angles[0]))
+        rotation_z(angles[2]) @ rotation_x(angles[0]) @ rotation_y(angles[1]))
     delta_translation = rng.uniform(-translation, translation, size=3)
-    delta = np.eye(4, dtype=np.float64)
-    delta[:3, :3] = delta_rotation
-    delta[:3, 3] = delta_translation
-    extrinsics = delta @ extrinsics
+    extrinsics[:3, :3] = delta_rotation @ extrinsics[:3, :3]
+    extrinsics[:3, 3] += delta_translation
     return intrinsics, extrinsics
 
 
@@ -64,6 +62,7 @@ def main():
                         help='Independent pitch/roll/yaw bound in degrees.')
     parser.add_argument('--translation', type=float, default=0.0,
                         help='Independent x/y/z translation bound in metres.')
+    parser.add_argument('--seed', type=int, default=SEED)
     args = parser.parse_args()
 
     output_path = Path(args.output_jsonl)
@@ -75,7 +74,8 @@ def main():
             intrinsics, extrinsics = perturb(
                 record['intrinsics'], record['extrinsics'], identifier,
                 focal=args.focal, principal=args.principal,
-                rotation=args.rotation, translation=args.translation)
+                rotation=args.rotation, translation=args.translation,
+                seed=args.seed)
             record['intrinsics'] = intrinsics.tolist()
             record['extrinsics'] = extrinsics.tolist()
             destination.write(json.dumps(record) + '\n')

@@ -149,10 +149,17 @@ appendix:
 - `alignment_probe.py` trains the 1 x 1 probe for seeds 0, 1, and 2 from
   frozen 256 x 50 x 32 BEV features and 400 x 256 centerline targets.
 - `synthetic_occlusion.py` constructs deterministic, nested 10%, 20%, 30%,
-  40%, and 50% lane-pixel occlusions at 368 x 480 resolution using seed 2026.
-- `calibration_perturbation.py` applies bounded uniform perturbations to a
-  shared focal scale, independent principal-point coordinates, all three
-  rotation axes, and all three translation axes.
+  40%, and 50% occlusions over the union of visible lane pixels at 368 x 480
+  resolution using seed 2026. Each 48--96 by 32--64 pixel block is anchored at
+  its bottom center to a sampled lane location, clipped at the image boundary,
+  and filled with the dataset-mean color. The top edge of the final block is
+  cropped to meet the requested lane-pixel ratio within 0.5 percentage point.
+- `calibration_perturbation.py` applies deterministic bounded-uniform
+  perturbations using seed 2026. A shared scale perturbs `fx` and `fy`, while
+  `cx` and `cy` are independently perturbed in 368 x 480 input pixels. The
+  orientation perturbation is composed as `Rz @ Rx @ Ry` and applied to the
+  camera rotation; x/y/z translations are independently added in metres and
+  are not rotated by the orientation perturbation.
 - `freeze_failure_subsets.py` selects the condition-satisfying frame nearest
   each clip midpoint (with earlier-frame tie breaking) and serializes the exact
   frame manifest used by the failure analysis. Candidate records may supply an
